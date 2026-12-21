@@ -46,6 +46,7 @@ export interface Player {
   tokens: [number, number, number, number];
   sixes: number;
   captures: number;
+  missedTurns?: number;
 }
 
 export type GameEventType =
@@ -95,10 +96,38 @@ export interface MoveOutcome {
   bonusTurn: boolean;
 }
 
-export function getSeatsForCount(count: number): number[] {
-  if (count === 2) return [0, 2];
-  if (count === 3) return [0, 1, 2];
-  return [0, 1, 2, 3];
+export function getSeatsForCount(count: number, preferredSeat = 0): number[] {
+  const start = ((preferredSeat % 4) + 4) % 4;
+  if (count === 2) return [start, (start + 2) % 4];
+  if (count === 3) return [start, (start + 1) % 4, (start + 2) % 4];
+  return [start, (start + 1) % 4, (start + 2) % 4, (start + 3) % 4];
+}
+
+export function getRankedStandings(players: Player[]): Array<{
+  player: Player;
+  rank: number;
+  homeCount: number;
+  progressScore: number;
+}> {
+  const scored = players.map((player) => {
+    const homeCount = player.tokens.filter((t) => t >= HOME_STEP).length;
+    const progressScore = player.tokens.reduce(
+      (sum, step) => sum + (step < 0 ? 0 : step + 1),
+      0
+    );
+    return { player, homeCount, progressScore };
+  });
+
+  scored.sort((a, b) => {
+    if (b.homeCount !== a.homeCount) return b.homeCount - a.homeCount;
+    if (b.progressScore !== a.progressScore) return b.progressScore - a.progressScore;
+    return b.player.captures - a.player.captures;
+  });
+
+  return scored.map((item, idx) => ({
+    ...item,
+    rank: idx + 1,
+  }));
 }
 
 export function getTokenCoord(seat: number, step: number, tokenIdx: number): [number, number] {
@@ -327,10 +356,11 @@ export function createLocalGame(options: {
   hostName: string;
   hostCity: string;
   uid: string;
+  preferredSeat?: number;
   customNames?: string[];
 }): GameState {
   const count = Math.min(4, Math.max(2, options.playerCount));
-  const seats = getSeatsForCount(count);
+  const seats = getSeatsForCount(count, options.preferredSeat ?? 0);
   const players: Player[] = seats.map((seat, i) => {
     if (i === 0) {
       return {
@@ -343,6 +373,7 @@ export function createLocalGame(options: {
         tokens: [-1, -1, -1, -1],
         sixes: 0,
         captures: 0,
+        missedTurns: 0,
       };
     }
     const botPreset = DEFAULT_BOTS[(i - 1) % DEFAULT_BOTS.length];
@@ -360,6 +391,7 @@ export function createLocalGame(options: {
       tokens: [-1, -1, -1, -1],
       sixes: 0,
       captures: 0,
+      missedTurns: 0,
     };
   });
 
@@ -391,6 +423,7 @@ export function resetForRematch(state: GameState): GameState {
       tokens: [-1, -1, -1, -1],
       sixes: 0,
       captures: 0,
+      missedTurns: 0,
     })),
   };
 }
@@ -432,6 +465,7 @@ export function normalizeGameState(raw: unknown): GameState | null {
         tokens,
         sixes: Number(p.sixes ?? 0),
         captures: Number(p.captures ?? 0),
+        missedTurns: Number(p.missedTurns ?? 0),
       };
     });
 

@@ -6,16 +6,26 @@ interface PlayerDockProps {
   seat: number;
   player: Player | undefined;
   isActive: boolean;
-  bubbleText: string | null;
+  turnSecondsLeft?: number;
+  maxTurnSeconds?: number;
 }
 
-export function PlayerDock({ seat, player, isActive }: PlayerDockProps) {
+export function PlayerDock({
+  seat,
+  player,
+  isActive,
+  turnSecondsLeft = 15,
+  maxTurnSeconds = 15,
+}: PlayerDockProps) {
   if (!player) {
     return <div className="player-dock empty">Open Seat</div>;
   }
 
   const color = SEAT_COLORS[seat];
   const homeCount = player.tokens.filter((t) => t >= HOME_STEP).length;
+  const livesLeft = Math.max(0, 3 - (player.missedTurns ?? 0));
+  const timerPct = Math.min(100, Math.max(0, (turnSecondsLeft / maxTurnSeconds) * 100));
+  const isUrgent = isActive && !player.isBot && turnSecondsLeft <= 5;
 
   return (
     <div
@@ -37,15 +47,24 @@ export function PlayerDock({ seat, player, isActive }: PlayerDockProps) {
             {player.isBot ? " 🤖" : ""}
           </span>
           {isActive && (
-            <span className="dock-turn-pill" style={{ background: color }}>
-              TURN
+            <span
+              className={`dock-turn-pill ${isUrgent ? "urgent" : ""}`}
+              style={{ background: isUrgent ? "#dc2626" : color }}
+            >
+              {player.isBot ? "BOT" : `${turnSecondsLeft}s`}
             </span>
           )}
         </div>
         <div className="dock-meta">
           <span>📍 {player.city}</span>
           {player.captures > 0 && <span>💀 {player.captures}</span>}
-          {player.sixes > 0 && <span>🎲 {player.sixes}</span>}
+          {!player.isBot && (
+            <span className="dock-lives" title={`${livesLeft} auto-play lives left`}>
+              {[0, 1, 2].map((i) => (
+                <span key={i} className={`life-pip ${i < livesLeft ? "alive" : ""}`} />
+              ))}
+            </span>
+          )}
         </div>
         <div className="dock-dots" aria-label={`${homeCount} of 4 tokens home`}>
           {[0, 1, 2, 3].map((i) => (
@@ -53,6 +72,19 @@ export function PlayerDock({ seat, player, isActive }: PlayerDockProps) {
           ))}
         </div>
       </div>
+
+      {/* Ludo King style 15s Turn Timer Bar */}
+      {isActive && !player.isBot && (
+        <div className="dock-timer-track" aria-hidden="true">
+          <div
+            className={`dock-timer-fill ${isUrgent ? "urgent" : ""}`}
+            style={{
+              width: `${timerPct}%`,
+              background: isUrgent ? "#ef4444" : color,
+            }}
+          />
+        </div>
+      )}
     </div>
   );
 }

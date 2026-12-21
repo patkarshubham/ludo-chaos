@@ -9,6 +9,8 @@ import {
   createLocalGame,
   getGlobalIndex,
   getLegalTokens,
+  getRankedStandings,
+  getSeatsForCount,
   getTokenCoord,
   normalizeGameState,
   resetForRematch,
@@ -181,4 +183,26 @@ test("normalizeGameState handles Firebase object-ified players/tokens and rematc
   assert.deepEqual(rematch.players[0].tokens, [-1, -1, -1, -1]);
   assert.equal(rematch.players[0].sixes, 0);
   assert.equal(rematch.players[0].captures, 0);
+});
+
+test("preferredSeat places 2P opponents on opposite corners and getRankedStandings sorts properly", () => {
+  assert.deepEqual(getSeatsForCount(2, 1), [1, 3]);
+  assert.deepEqual(getSeatsForCount(2, 3), [3, 1]);
+
+  const game = createLocalGame({
+    mode: "bots",
+    playerCount: 4,
+    hostName: "Shubham",
+    hostCity: "BLR",
+    uid: "u1",
+    preferredSeat: 1,
+  });
+  assert.equal(game.players[0].seat, 1);
+  game.players[2].tokens = [56, 56, 56, 56];
+  game.players[0].tokens = [56, 40, -1, -1];
+  const rankings = getRankedStandings(game.players);
+  assert.equal(rankings[0].player.id, game.players[2].id);
+  assert.equal(rankings[0].rank, 1);
+  assert.equal(rankings[1].player.id, game.players[0].id);
+  assert.equal(rankings[1].rank, 2);
 });

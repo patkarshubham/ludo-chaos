@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import {
   HOME_STEP,
@@ -10,6 +10,7 @@ import {
   chooseSmartBotToken,
   createLocalGame,
   getLegalTokens,
+  getRankedStandings,
   getTokenCoord,
   resetForRematch,
   type GameEvent,
@@ -45,6 +46,17 @@ interface ToastMessage {
 }
 
 const EMOJI_CHOICES = ["😂", "🔥", "😭", "😎", "👏", "💀"] as const;
+const QUICK_CHATS = [
+  "Good Luck! 🍀",
+  "Nice Move! 👏",
+  "Hurry Up! ⏱",
+  "Oops! 😅",
+  "Sorry! 🙏",
+  "Well Played! 🏆",
+] as const;
+
+const TURN_LIMIT_SECONDS = 15;
+const RANK_MEDALS = ["🥇", "🥈", "🥉", "4️⃣"];
 
 export function LudoGame() {
   const searchParams = useSearchParams();
@@ -64,9 +76,12 @@ export function LudoGame() {
   const [diceFace, setDiceFace] = useState<number>(1);
   const [rolling, setRolling] = useState(false);
   const [muted, setMuted] = useState(false);
+  const [turnSecondsLeft, setTurnSecondsLeft] = useState<number>(TURN_LIMIT_SECONDS);
+  const [showQuickChat, setShowQuickChat] = useState(false);
+  const [showRulesModal, setShowRulesModal] = useState(false);
+  const [showExitConfirm, setShowExitConfirm] = useState(false);
 
   const [commentaryText, setCommentaryText] = useState<string | null>(null);
-  const [dockBubble, setDockBubble] = useState<{ seat: number; text: string } | null>(null);
   const [doubleSixText, setDoubleSixText] = useState<string | null>(null);
   const [floatingEmojis, setFloatingEmojis] = useState<FloatingEmoji[]>([]);
   const [toast, setToast] = useState<ToastMessage | null>(null);
@@ -129,18 +144,11 @@ export function LudoGame() {
   );
 
   const triggerCommentary = useCallback(
-    (text: string, playerSeat: number | null) => {
+    (text: string) => {
       setCommentaryText(text);
       schedule(() => {
         setCommentaryText((curr) => (curr === text ? null : curr));
       }, 2600);
-
-      if (playerSeat !== null) {
-        setDockBubble({ seat: playerSeat, text });
-        schedule(() => {
-          setDockBubble((curr) => (curr?.text === text ? null : curr));
-        }, 2200);
-      }
     },
     [schedule]
   );
@@ -156,7 +164,17 @@ export function LudoGame() {
     [launchEmoji, schedule]
   );
 
-  // Initialize Firebase connection status (auth is invoked lazily on online room create/join)
+  const triggerTileEffect = useCallback(
+    (r: number, c: number, kind: TileEffect["kind"]) => {
+      const id = Date.now() + Math.random();
+      setTileEffect({ id, r, c, kind });
+      schedule(() => {
+        setTileEffect((curr) => (curr?.id === id ? null : curr));
+      }, 620);
+    },
+    [schedule]
+  );
+
   useEffect(() => {
     let active = true;
     const unsubConn = subscribeConnection((connected) => {
@@ -170,7 +188,6 @@ export function LudoGame() {
     };
   }, [clearAllTimers]);
 
-  // Pre-fill room code from ?room= query parameter
   useEffect(() => {
     const codeFromUrl = searchParams.get("room");
     if (codeFromUrl) {
@@ -187,17 +204,6 @@ export function LudoGame() {
       }
     },
     [isOnlineGame, roomCode]
-  );
-
-  const triggerTileEffect = useCallback(
-    (r: number, c: number, kind: TileEffect["kind"]) => {
-      const id = Date.now() + Math.random();
-      setTileEffect({ id, r, c, kind });
-      schedule(() => {
-        setTileEffect((curr) => (curr?.id === id ? null : curr));
-      }, 620);
-    },
-    [schedule]
   );
 
   const handleMoveToken = useCallback(
@@ -267,7 +273,7 @@ export function LudoGame() {
         let event: GameEvent | null = null;
         if (outcome.won) {
           SFX.win();
-          launchEmoji("🏆", 7);
+          launchEmoji("🏆", 8);
           event = {
             type: "win",
             text: `${movingPlayer.name} wins the match! 🏆`,
@@ -277,16 +283,16 @@ export function LudoGame() {
         } else if (outcome.reachedHome) {
           SFX.home();
           const text = pickCommentary("home");
-          triggerCommentary(text, movingPlayer.seat);
+          triggerCommentary(text);
           event = { type: "home", text, playerSeat: movingPlayer.seat, ts: Date.now() };
         } else if (outcome.captured) {
           SFX.capture();
           const text = pickCommentary("capture");
-          triggerCommentary(text, movingPlayer.seat);
+          triggerCommentary(text);
           event = { type: "capture", text, playerSeat: movingPlayer.seat, ts: Date.now() };
         } else if (outcome.opened) {
           const text = pickCommentary("open");
-          triggerCommentary(text, movingPlayer.seat);
+          triggerCommentary(text);
           event = { type: "open", text, playerSeat: movingPlayer.seat, ts: Date.now() };
         }
 
@@ -298,134 +304,138 @@ export function LudoGame() {
     [commitState, launchEmoji, schedule, triggerCommentary, triggerTileEffect]
   );
 
-  const handleRollDice = useCallback(() => {
-    const curr = stateRef.current;
-    if (
-      !curr ||
-      curr.status !== "playing" ||
-      curr.waitingForMove ||
-      rollingRef.current ||
-      animatingRef.current
-    ) {
-      return;
-    }
-
-    const currentPlayer = curr.players[curr.turnIndex];
-    if (!currentPlayer) return;
-    if (isOnlineGame && !currentPlayer.isBot && currentPlayer.uid !== myUid) return;
-    if (isOnlineGame && currentPlayer.isBot && myPlayerIndex !== 0) return;
-
-    rollingRef.current = true;
-    setRolling(true);
-    SFX.roll();
-
-    schedule(() => {
-      const latest = stateRef.current;
-      rollingRef.current = false;
-      setRolling(false);
-      if (!latest || latest.status !== "playing") return;
-
-      const cur = latest.players[latest.turnIndex];
-      if (!cur) return;
-
-      const val = Math.floor(Math.random() * 6) + 1;
-      setDiceFace(val);
-
-      const players = latest.players.map((p, idx) =>
-        idx === latest.turnIndex && val === 6 ? { ...p, sixes: p.sixes + 1 } : p
-      );
-      const consecutiveSixes = val === 6 ? latest.consecutiveSixes + 1 : 0;
-
-      // Triple 6 cancels turn
-      if (consecutiveSixes >= 3) {
-        const msg = pickCommentary("tripleSix");
-        const ev: GameEvent = {
-          type: "tripleSix",
-          text: msg,
-          playerSeat: cur.seat,
-          ts: Date.now(),
-        };
-        lastEventTsRef.current = ev.ts;
-        triggerCommentary(msg, cur.seat);
-        const afterCancel = advanceTurn({
-          ...latest,
-          players,
-          lastDice: val,
-          consecutiveSixes: 0,
-          lastEvent: ev,
-        });
-        commitState(afterCancel);
+  const handleRollDice = useCallback(
+    (forceAuto = false) => {
+      const curr = stateRef.current;
+      if (
+        !curr ||
+        curr.status !== "playing" ||
+        curr.waitingForMove ||
+        rollingRef.current ||
+        animatingRef.current
+      ) {
         return;
       }
 
-      let event: GameEvent;
-      if (consecutiveSixes === 2) {
-        SFX.doubleSix();
-        const bannerMsg = `${cur.name}: Do chakke lagatar! 🔥`;
-        triggerDoubleSix(bannerMsg);
-        event = { type: "doubleSix", text: bannerMsg, playerSeat: cur.seat, ts: Date.now() };
-      } else {
-        const msg = pickCommentary(val as CommentaryKey);
-        triggerCommentary(msg, cur.seat);
-        event = { type: "roll", text: msg, playerSeat: cur.seat, ts: Date.now() };
+      const currentPlayer = curr.players[curr.turnIndex];
+      if (!currentPlayer) return;
+      if (!forceAuto) {
+        if (isOnlineGame && !currentPlayer.isBot && currentPlayer.uid !== myUid) return;
+        if (isOnlineGame && currentPlayer.isBot && myPlayerIndex !== 0) return;
       }
-      lastEventTsRef.current = event.ts;
 
-      const legal = getLegalTokens(players[latest.turnIndex], val);
-      if (legal.length === 0) {
-        const rolledState: GameState = {
-          ...latest,
-          players,
-          lastDice: val,
-          consecutiveSixes,
-          waitingForMove: false,
-          lastEvent: event,
-        };
-        commitState(rolledState);
-        schedule(() => {
-          const st = stateRef.current;
-          if (!st || st.status !== "playing") return;
-          commitState(advanceTurn(st));
-        }, 850);
-      } else {
-        const rolledState: GameState = {
-          ...latest,
-          players,
-          lastDice: val,
-          consecutiveSixes,
-          waitingForMove: true,
-          lastEvent: event,
-        };
-        commitState(rolledState);
+      rollingRef.current = true;
+      setRolling(true);
+      SFX.roll();
 
-        if (cur.isBot) {
-          schedule(() => {
-            const st = stateRef.current;
-            if (!st || !st.waitingForMove || st.lastDice === null) return;
-            const chosen = chooseSmartBotToken(st, st.turnIndex, st.lastDice);
-            if (chosen !== -1) handleMoveToken(st.turnIndex, chosen);
-          }, 580);
-        } else if (legal.length === 1) {
-          schedule(() => {
-            const st = stateRef.current;
-            if (!st || !st.waitingForMove || st.turnIndex !== latest.turnIndex) return;
-            handleMoveToken(latest.turnIndex, legal[0]);
-          }, 420);
+      schedule(() => {
+        const latest = stateRef.current;
+        rollingRef.current = false;
+        setRolling(false);
+        if (!latest || latest.status !== "playing") return;
+
+        const cur = latest.players[latest.turnIndex];
+        if (!cur) return;
+
+        const val = Math.floor(Math.random() * 6) + 1;
+        setDiceFace(val);
+
+        const players = latest.players.map((p, idx) =>
+          idx === latest.turnIndex && val === 6 ? { ...p, sixes: p.sixes + 1 } : p
+        );
+        const consecutiveSixes = val === 6 ? latest.consecutiveSixes + 1 : 0;
+
+        if (consecutiveSixes >= 3) {
+          const msg = pickCommentary("tripleSix");
+          const ev: GameEvent = {
+            type: "tripleSix",
+            text: msg,
+            playerSeat: cur.seat,
+            ts: Date.now(),
+          };
+          lastEventTsRef.current = ev.ts;
+          triggerCommentary(msg);
+          const afterCancel = advanceTurn({
+            ...latest,
+            players,
+            lastDice: val,
+            consecutiveSixes: 0,
+            lastEvent: ev,
+          });
+          commitState(afterCancel);
+          return;
         }
-      }
-    }, 540);
-  }, [
-    commitState,
-    handleMoveToken,
-    isOnlineGame,
-    myPlayerIndex,
-    myUid,
-    schedule,
-    triggerCommentary,
-    triggerDoubleSix,
-  ]);
 
-  // Trigger bot turns automatically whenever it's a bot's turn to roll
+        let event: GameEvent;
+        if (consecutiveSixes === 2) {
+          SFX.doubleSix();
+          const bannerMsg = `${cur.name}: Do chakke lagatar! 🔥`;
+          triggerDoubleSix(bannerMsg);
+          event = { type: "doubleSix", text: bannerMsg, playerSeat: cur.seat, ts: Date.now() };
+        } else {
+          const msg = pickCommentary(val as CommentaryKey);
+          triggerCommentary(msg);
+          event = { type: "roll", text: msg, playerSeat: cur.seat, ts: Date.now() };
+        }
+        lastEventTsRef.current = event.ts;
+
+        const legal = getLegalTokens(players[latest.turnIndex], val);
+        if (legal.length === 0) {
+          const rolledState: GameState = {
+            ...latest,
+            players,
+            lastDice: val,
+            consecutiveSixes,
+            waitingForMove: false,
+            lastEvent: event,
+          };
+          commitState(rolledState);
+          schedule(() => {
+            const st = stateRef.current;
+            if (!st || st.status !== "playing") return;
+            commitState(advanceTurn(st));
+          }, 850);
+        } else {
+          const rolledState: GameState = {
+            ...latest,
+            players,
+            lastDice: val,
+            consecutiveSixes,
+            waitingForMove: true,
+            lastEvent: event,
+          };
+          commitState(rolledState);
+
+          if (cur.isBot || forceAuto) {
+            schedule(() => {
+              const st = stateRef.current;
+              if (!st || !st.waitingForMove || st.lastDice === null) return;
+              const chosen = chooseSmartBotToken(st, st.turnIndex, st.lastDice);
+              if (chosen !== -1) handleMoveToken(st.turnIndex, chosen);
+            }, 520);
+          } else if (legal.length === 1) {
+            schedule(() => {
+              const st = stateRef.current;
+              if (!st || !st.waitingForMove || st.turnIndex !== latest.turnIndex) return;
+              handleMoveToken(latest.turnIndex, legal[0]);
+            }, 380);
+          }
+        }
+      }, 520);
+    },
+    [
+      commitState,
+      handleMoveToken,
+      isOnlineGame,
+      myPlayerIndex,
+      myUid,
+      schedule,
+      triggerCommentary,
+      triggerDoubleSix,
+    ]
+  );
+
+  // Bot auto-turns
   useEffect(() => {
     if (!gameState || gameState.status !== "playing" || gameState.waitingForMove || rolling) {
       return;
@@ -436,11 +446,70 @@ export function LudoGame() {
 
     const id = schedule(() => {
       handleRollDice();
-    }, 700);
+    }, 680);
     return () => window.clearTimeout(id);
   }, [gameState, rolling, isOnlineGame, myPlayerIndex, schedule, handleRollDice]);
 
-  // Keyboard shortcut: Space to roll dice
+  // Ludo King 15-Second Per-Turn Countdown & Auto-Play on Timeout
+  const turnKey = gameState
+    ? `${gameState.status}-${gameState.turnIndex}-${gameState.waitingForMove}-${gameState.lastDice ?? "none"}`
+    : "idle";
+
+  useEffect(() => {
+    setTurnSecondsLeft(TURN_LIMIT_SECONDS);
+    if (!gameState || gameState.status !== "playing") return;
+    const cur = gameState.players[gameState.turnIndex];
+    if (!cur || cur.isBot) return;
+
+    // Only the active player (or local player) runs the auto-action on 0
+    const isMyLocalControl = !isOnlineGame || cur.uid === myUid;
+
+    const interval = window.setInterval(() => {
+      if (rollingRef.current || animatingRef.current) return;
+      setTurnSecondsLeft((prev) => {
+        if (prev <= 1) {
+          window.clearInterval(interval);
+          if (isMyLocalControl) {
+            const st = stateRef.current;
+            if (!st || st.status !== "playing") return 0;
+            // Record missed turn strike (3 strikes = smart bot takeover!)
+            const updatedPlayers = st.players.map((p, idx) => {
+              if (idx !== st.turnIndex) return p;
+              const nextMissed = (p.missedTurns ?? 0) + 1;
+              return {
+                ...p,
+                missedTurns: nextMissed,
+                isBot: nextMissed >= 3 ? true : p.isBot,
+              };
+            });
+            const withStrike: GameState = { ...st, players: updatedPlayers };
+            stateRef.current = withStrike;
+            setGameState(withStrike);
+
+            const strikeCount = updatedPlayers[st.turnIndex].missedTurns ?? 1;
+            showToast(
+              strikeCount >= 3
+                ? `🤖 ${cur.name} missed 3 turns — Smart Bot took over!`
+                : `⏱ Time's up! Auto-playing ${cur.name}'s turn (${3 - strikeCount} lives left)`
+            );
+
+            if (st.waitingForMove && st.lastDice !== null) {
+              const chosen = chooseSmartBotToken(withStrike, st.turnIndex, st.lastDice);
+              if (chosen !== -1) handleMoveToken(st.turnIndex, chosen);
+            } else {
+              handleRollDice(true);
+            }
+          }
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+
+    return () => window.clearInterval(interval);
+  }, [turnKey, isOnlineGame, myUid, handleMoveToken, handleRollDice, showToast]);
+
+  // Keyboard shortcut: Space to roll
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.code !== "Space") return;
@@ -455,7 +524,7 @@ export function LudoGame() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [handleRollDice]);
 
-  // Subscribe to online room updates
+  // Subscribe to live online room SSE stream
   const attachRoomListener = useCallback(
     (code: string) => {
       roomUnsubRef.current?.();
@@ -480,15 +549,19 @@ export function LudoGame() {
               else if (ev.type === "open") SFX.open();
               else if (ev.type === "win") {
                 SFX.win();
-                launchEmoji("🏆", 7);
+                launchEmoji("🏆", 8);
               }
-              triggerCommentary(ev.text, ev.playerSeat);
+              triggerCommentary(ev.text);
             }
           }
 
           if (remoteState.lastEmoji && remoteState.lastEmoji.ts !== lastEmojiTsRef.current) {
             lastEmojiTsRef.current = remoteState.lastEmoji.ts;
-            launchEmoji(remoteState.lastEmoji.emoji, remoteState.lastEmoji.count);
+            if (remoteState.lastEmoji.emoji.length > 4) {
+              triggerCommentary(remoteState.lastEmoji.emoji);
+            } else {
+              launchEmoji(remoteState.lastEmoji.emoji, remoteState.lastEmoji.count);
+            }
           }
         },
         () => showToast("Lost connection to room.", true)
@@ -507,7 +580,7 @@ export function LudoGame() {
       setMyPlayerIndex(0);
       setGameState(res.state);
       attachRoomListener(res.roomCode);
-      showToast(`Room ${res.roomCode} created! Share the code.`);
+      showToast(`Room ${res.roomCode} created! 30s waiting window started.`);
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Could not create room.", true);
     } finally {
@@ -538,7 +611,7 @@ export function LudoGame() {
     const url = `${window.location.origin}${window.location.pathname}?room=${roomCode}`;
     try {
       await navigator.clipboard.writeText(url);
-      showToast("Room link copied! Share it on WhatsApp.");
+      showToast("Invite link copied! Share it on WhatsApp.");
     } catch {
       showToast(`Share room code: ${roomCode}`);
     }
@@ -560,17 +633,23 @@ export function LudoGame() {
     setRolling(false);
     setActiveHop(null);
     setTileEffect(null);
+    setShowExitConfirm(false);
+    setShowQuickChat(false);
     roomUnsubRef.current?.();
     roomUnsubRef.current = null;
     setIsOnlineGame(false);
     setRoomCode(null);
     setGameState(null);
     setCommentaryText(null);
-    setDockBubble(null);
     setDoubleSixText(null);
   };
 
-  const handlePlayLocalMode = (mode: "bots" | "passAndPlay", playerCount: number) => {
+  const handlePlayLocalMode = (
+    mode: "bots" | "passAndPlay",
+    playerCount: number,
+    preferredSeat: number,
+    customNames?: string[]
+  ) => {
     clearAllTimers();
     rollingRef.current = false;
     animatingRef.current = false;
@@ -589,6 +668,8 @@ export function LudoGame() {
       hostName: playerName,
       hostCity: playerCity,
       uid: myUid,
+      preferredSeat,
+      customNames,
     });
     setGameState(fresh);
     stateRef.current = fresh;
@@ -607,12 +688,27 @@ export function LudoGame() {
     commitState(fresh);
   };
 
-  const handleEmojiClick = (emoji: string) => {
+  const handleEmojiOrChat = (payload: string, isChat = false) => {
     const ts = Date.now();
     lastEmojiTsRef.current = ts;
-    launchEmoji(emoji, 2);
+    const senderName =
+      gameState?.players[myPlayerIndex]?.name || playerName.trim() || "Player";
+    const text = isChat ? `${senderName}: ${payload}` : payload;
+
+    if (isChat) {
+      triggerCommentary(text);
+      setShowQuickChat(false);
+    } else {
+      launchEmoji(payload, 2);
+    }
+
     if (isOnlineGame && roomCode) {
-      sendOnlineEmoji(roomCode, { emoji, count: 2, sender: myUid, ts }).catch(() => {});
+      sendOnlineEmoji(roomCode, {
+        emoji: text,
+        count: isChat ? 1 : 2,
+        sender: myUid,
+        ts,
+      }).catch(() => {});
     }
   };
 
@@ -647,8 +743,12 @@ export function LudoGame() {
   }
 
   const activeAccentColor = currentPlayer ? SEAT_COLORS[currentPlayer.seat] : SEAT_COLORS[0];
-
   const playerBySeat = (seat: number) => gameState?.players.find((p) => p.seat === seat);
+
+  const standings = useMemo(
+    () => (gameState?.status === "finished" ? getRankedStandings(gameState.players) : []),
+    [gameState]
+  );
   const winner =
     gameState?.status === "finished"
       ? gameState.players.find(
@@ -680,6 +780,15 @@ export function LudoGame() {
           <button
             type="button"
             className="icon-btn"
+            onClick={() => setShowRulesModal(true)}
+            title="Ludo Rules"
+            aria-label="Ludo Rules"
+          >
+            ?
+          </button>
+          <button
+            type="button"
+            className="icon-btn"
             onClick={toggleMute}
             title={muted ? "Unmute Sound" : "Mute Sound"}
             aria-label={muted ? "Unmute Sound" : "Mute Sound"}
@@ -690,7 +799,11 @@ export function LudoGame() {
             <button
               type="button"
               className="icon-btn"
-              onClick={handleLeaveToLobby}
+              onClick={() =>
+                gameState.status === "playing"
+                  ? setShowExitConfirm(true)
+                  : handleLeaveToLobby()
+              }
               title="Back to Lobby"
               aria-label="Back to Lobby"
             >
@@ -718,8 +831,10 @@ export function LudoGame() {
           onCopyInvite={handleCopyInvite}
           onStartOnline={handleStartOnline}
           onLeaveWaitingRoom={handleLeaveToLobby}
-          onPlayBots={(count) => handlePlayLocalMode("bots", count)}
-          onPlayLocal={(count) => handlePlayLocalMode("passAndPlay", count)}
+          onPlayBots={(count, seat) => handlePlayLocalMode("bots", count, seat)}
+          onPlayLocal={(count, seat, names) =>
+            handlePlayLocalMode("passAndPlay", count, seat, names)
+          }
         />
       ) : (
         <main className="game-screen">
@@ -728,13 +843,15 @@ export function LudoGame() {
               seat={0}
               player={playerBySeat(0)}
               isActive={currentPlayer?.seat === 0}
-              bubbleText={dockBubble?.seat === 0 ? dockBubble.text : null}
+              turnSecondsLeft={turnSecondsLeft}
+              maxTurnSeconds={TURN_LIMIT_SECONDS}
             />
             <PlayerDock
               seat={1}
               player={playerBySeat(1)}
               isActive={currentPlayer?.seat === 1}
-              bubbleText={dockBubble?.seat === 1 ? dockBubble.text : null}
+              turnSecondsLeft={turnSecondsLeft}
+              maxTurnSeconds={TURN_LIMIT_SECONDS}
             />
           </div>
 
@@ -751,13 +868,15 @@ export function LudoGame() {
               seat={3}
               player={playerBySeat(3)}
               isActive={currentPlayer?.seat === 3}
-              bubbleText={dockBubble?.seat === 3 ? dockBubble.text : null}
+              turnSecondsLeft={turnSecondsLeft}
+              maxTurnSeconds={TURN_LIMIT_SECONDS}
             />
             <PlayerDock
               seat={2}
               player={playerBySeat(2)}
               isActive={currentPlayer?.seat === 2}
-              bubbleText={dockBubble?.seat === 2 ? dockBubble.text : null}
+              turnSecondsLeft={turnSecondsLeft}
+              maxTurnSeconds={TURN_LIMIT_SECONDS}
             />
           </div>
 
@@ -766,26 +885,52 @@ export function LudoGame() {
             rolling={rolling}
             accentColor={activeAccentColor}
             canRoll={canRoll}
-            turnName={currentPlayer ? `${currentPlayer.name}${currentPlayer.isBot ? " 🤖" : ""}` : "Turn"}
+            turnName={
+              currentPlayer
+                ? `${currentPlayer.name}${currentPlayer.isBot ? " 🤖" : ""}`
+                : "Turn"
+            }
             statusLabel={rollLabel}
             commentaryText={commentaryText}
-            onRoll={handleRollDice}
+            onRoll={() => handleRollDice()}
           />
 
-          <div className="emoji-bar" role="toolbar" aria-label="Emoji reactions">
+          {showQuickChat && (
+            <div className="quick-chat-drawer" role="region" aria-label="Quick Chat">
+              {QUICK_CHATS.map((phrase) => (
+                <button
+                  key={phrase}
+                  type="button"
+                  className="chat-chip"
+                  onClick={() => handleEmojiOrChat(phrase, true)}
+                >
+                  {phrase}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <div className="emoji-bar" role="toolbar" aria-label="Reactions and Quick Chat">
+            <button
+              type="button"
+              className={`chat-toggle-btn ${showQuickChat ? "active" : ""}`}
+              onClick={() => setShowQuickChat((v) => !v)}
+              aria-label="Toggle Quick Chat"
+            >
+              💬 Chat
+            </button>
             {EMOJI_CHOICES.map((emoji) => (
               <button
                 key={emoji}
                 type="button"
                 className="emoji-btn"
-                onClick={() => handleEmojiClick(emoji)}
+                onClick={() => handleEmojiOrChat(emoji, false)}
                 aria-label={`Send ${emoji}`}
               >
                 {emoji}
               </button>
             ))}
           </div>
-          <p className="hint-text">Tip: Tap the dice or press Space to roll. Roll a 6 to open a goli!</p>
         </main>
       )}
 
@@ -795,7 +940,7 @@ export function LudoGame() {
           <div className="banner-sub">{doubleSixText}</div>
           <button
             type="button"
-            className="btn btn-primary btn-small"
+            className="btn btn-gold btn-small"
             onClick={() => launchEmoji("🎉", 8)}
           >
             Blast Confetti 🚀
@@ -803,30 +948,104 @@ export function LudoGame() {
         </div>
       )}
 
+      {/* Ludo King Podium Leaderboard Victory Modal */}
       {winner && (
         <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Match Victory">
           <div className="modal-card">
-            <h2>🏆 Congratulations!</h2>
+            <h2>🏆 Match Complete!</h2>
             <p className="winner-name">
               {winner.name} ({winner.city}) Wins!
             </p>
-            <div className="podium-stats">
-              <div>
-                🎲 Sixes Rolled: <strong>{winner.sixes}</strong>
-              </div>
-              <div>
-                💀 Captures: <strong>{winner.captures}</strong>
-              </div>
-              <div>
-                ✨ Bonus XP: <strong>+150 XP</strong>
-              </div>
+            <div className="podium-list">
+              {standings.map(({ player, rank, homeCount }) => (
+                <div
+                  key={player.id}
+                  className={`podium-row ${rank === 1 ? "podium-first" : ""}`}
+                >
+                  <span className="podium-medal">{RANK_MEDALS[rank - 1] ?? `${rank}.`}</span>
+                  <span
+                    className="podium-dot"
+                    style={{ background: SEAT_COLORS[player.seat] }}
+                  />
+                  <span className="podium-player">
+                    {player.name}
+                    {player.isBot ? " 🤖" : ""}
+                  </span>
+                  <span className="podium-meta">
+                    🏠{homeCount}/4 · 💀{player.captures} · 🎲{player.sixes}
+                  </span>
+                </div>
+              ))}
             </div>
             <div className="modal-actions">
-              <button type="button" className="btn btn-primary" onClick={handleRematch}>
+              <button type="button" className="btn btn-gold" onClick={handleRematch}>
                 Play Again
               </button>
               <button type="button" className="btn btn-outline" onClick={handleLeaveToLobby}>
                 Lobby
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Rules Modal */}
+      {showRulesModal && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Ludo King Rules"
+          onClick={() => setShowRulesModal(false)}
+        >
+          <div className="modal-card rules-card" onClick={(e) => e.stopPropagation()}>
+            <h2>♛ Classic Ludo Rules</h2>
+            <ul className="rules-list">
+              <li>🎲 Roll a <strong>6</strong> to open a token from your yard onto your start tile.</li>
+              <li>🔥 Rolling a <strong>6</strong>, <strong>capturing</strong> an opponent, or reaching <strong>Home</strong> grants a bonus roll.</li>
+              <li>⚠️ Three consecutive <strong>6s</strong> cancel your turn.</li>
+              <li>★ Colored start tiles &amp; <strong>★ star squares</strong> are safe zones (no captures).</li>
+              <li>⏱ Each turn has a <strong>15-second timer</strong> — 3 missed turns hand control to Smart AI.</li>
+              <li>🏆 First player to bring all <strong>4 tokens</strong> into the center crown wins!</li>
+            </ul>
+            <button
+              type="button"
+              className="btn btn-gold"
+              style={{ width: "100%" }}
+              onClick={() => setShowRulesModal(false)}
+            >
+              Got It!
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Confirm Exit Match Modal */}
+      {showExitConfirm && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Leave Match Confirmation"
+          onClick={() => setShowExitConfirm(false)}
+        >
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <h2>Leave Match?</h2>
+            <p className="confirm-sub">Your current board progress will be lost.</p>
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={handleLeaveToLobby}
+              >
+                Yes, Leave
+              </button>
+              <button
+                type="button"
+                className="btn btn-outline"
+                onClick={() => setShowExitConfirm(false)}
+              >
+                Keep Playing
               </button>
             </div>
           </div>

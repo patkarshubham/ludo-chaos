@@ -1553,3 +1553,246 @@ input[type="text"]:focus {
     transform: translateY(-280px) scale(1.4);
   }
 }
+
+/* =========================================================
+   LUDO KING FLOW ADDITIONS (Mode Tabs, Color Picker, 15s Timer, Quick Chat, Podium, Rules)
+   ========================================================= */
+.mode-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  background: rgba(16, 10, 7, 0.55);
+  padding: 5px;
+  border-radius: 14px;
+  border: 1px solid rgba(235, 197, 115, 0.2);
+}
+
+.mode-tab {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 8px 6px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.7rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.mode-tab-icon {
+  font-size: 1.1rem;
+  line-height: 1;
+}
+
+.mode-tab.active {
+  background: linear-gradient(180deg, rgba(245, 214, 138, 0.2), rgba(207, 154, 56, 0.14));
+  border-color: rgba(245, 214, 138, 0.5);
+  color: var(--gold-bright);
+}
+
+.color-picker {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+}
+
+.color-swatch {
+  height: 40px;
+  border-radius: 12px;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.color-swatch.active {
+  transform: scale(1.06);
+  border-color: #fff;
+  box-shadow: 0 0 0 2.5px var(--gold-bright), 0 6px 14px rgba(0, 0, 0, 0.35);
+}
+
+.swatch-check {
+  color: #fff;
+  font-weight: 900;
+  font-size: 1rem;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+}
+
+.local-names-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+/* Player Dock 15s Timer Bar & Lives */
+.player-dock {
+  overflow: hidden;
+}
+
+.dock-lives {
+  display: inline-flex;
+  gap: 3px;
+  margin-left: auto;
+}
+
+.life-pip {
+  width: 6px;
+  height: 6px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.life-pip.alive {
+  background: var(--gold);
+}
+
+.dock-turn-pill.urgent {
+  animation: pulseGoli 0.45s infinite alternate;
+}
+
+.dock-timer-track {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3.5px;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.dock-timer-fill {
+  height: 100%;
+  transition: width 0.9s linear, background 0.2s ease;
+}
+
+/* Quick Chat Drawer */
+.quick-chat-drawer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  background: rgba(34, 22, 16, 0.94);
+  border: 1px solid rgba(235, 197, 115, 0.3);
+  border-radius: 14px;
+  padding: 8px;
+  animation: bubblePop 0.2s ease;
+}
+
+.chat-chip {
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(235, 197, 115, 0.28);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-light);
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.12s ease, transform 0.12s ease;
+}
+
+.chat-chip:hover {
+  background: rgba(229, 189, 104, 0.2);
+}
+
+.chat-chip:active {
+  transform: scale(0.95);
+}
+
+.chat-toggle-btn {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(235, 197, 115, 0.32);
+  background: rgba(229, 189, 104, 0.12);
+  color: var(--gold-bright);
+  font-size: 0.74rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.chat-toggle-btn.active {
+  background: var(--gold);
+  color: #231610;
+}
+
+/* Podium Leaderboard & Rules Modal */
+.podium-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 16px;
+}
+
+.podium-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(15, 9, 6, 0.55);
+  border: 1px solid rgba(235, 197, 115, 0.16);
+  padding: 8px 10px;
+  border-radius: 12px;
+  font-size: 0.8rem;
+}
+
+.podium-row.podium-first {
+  border-color: var(--gold);
+  background: rgba(229, 189, 104, 0.14);
+}
+
+.podium-medal {
+  font-size: 1rem;
+  width: 22px;
+  text-align: center;
+}
+
+.podium-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.podium-player {
+  font-weight: 800;
+  flex: 1;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.podium-meta {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.rules-card {
+  text-align: left;
+}
+
+.rules-card h2 {
+  text-align: center;
+  margin-bottom: 12px;
+  color: var(--gold-bright);
+}
+
+.rules-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 0.82rem;
+  line-height: 1.4;
+  color: var(--text-light);
+  margin-bottom: 16px;
+}
+
+.confirm-sub {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  margin: 8px 0 18px;
+}
