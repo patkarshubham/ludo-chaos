@@ -1,0 +1,24 @@
+{
+  "name": "ludo-chaos",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start -H 0.0.0.0",
+    "lint": "next lint",
+    "test": "node --experimental-strip-types --test src/lib/game-engine.test.ts src/lib/room-store.test.ts"
+  },
+  "dependencies": {
+    "firebase": "^11.6.0",
+    "next": "^15.3.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.14.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "typescript": "^5.8.2"
+  }
+}
